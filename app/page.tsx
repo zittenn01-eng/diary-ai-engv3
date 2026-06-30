@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Sparkles, Calendar, RotateCcw, CheckCircle, AlertCircle } from 'lucide-react';
+import { Sparkles, Calendar, RotateCcw, CheckCircle, AlertCircle, Save, X, Loader2 } from 'lucide-react';
 import { EmotionType } from './analysis';
 
 interface APIAnalysisResponse {
@@ -16,6 +16,94 @@ export default function Home() {
   const [result, setResult] = useState<APIAnalysisResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'diary' | 'insights' | 'trends' | 'archive'>('diary');
+  
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  const [isListModalOpen, setIsListModalOpen] = useState(false);
+  const [diariesList, setDiariesList] = useState<{ datetime: string; diary: string }[]>([]);
+  const [isLoadingList, setIsLoadingList] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
+  const fetchDiaries = async () => {
+    setIsLoadingList(true);
+    try {
+      const response = await fetch('/api/list');
+      if (!response.ok) {
+        throw new Error('Failed to fetch diaries');
+      }
+      const data = await response.json();
+      if (data.status === 'success') {
+        if (Array.isArray(data.data)) {
+          setDiariesList(data.data);
+        } else {
+          throw new Error('서버에서 올바른 배열 데이터를 받지 못했습니다. 앱스 스크립트 배포 상태를 확인해주세요.');
+        }
+      } else {
+        throw new Error(data.message || 'Failed to fetch diaries');
+      }
+    } catch (err) {
+      console.error('Fetch list error:', err);
+      const msg = err instanceof Error ? err.message : '일기 목록을 불러오는 중 오류가 발생했습니다.';
+      alert(msg);
+    } finally {
+      setIsLoadingList(false);
+    }
+  };
+
+  const handleOpenList = () => {
+    setIsListModalOpen(true);
+    fetchDiaries();
+  };
+
+  const handleSelectDiary = (item: { datetime: string; diary: string }) => {
+    setDiaryText(item.diary);
+    setSelectedDate(item.datetime);
+    setResult(null);
+    setIsListModalOpen(false);
+  };
+
+  const handleSave = async () => {
+    if (!diaryText.trim()) return;
+    setIsSaving(true);
+    setSaveSuccess(false);
+    try {
+      const now = new Date();
+      const datetime = now.getFullYear() + '-' + 
+        String(now.getMonth() + 1).padStart(2, '0') + '-' + 
+        String(now.getDate()).padStart(2, '0') + ' ' + 
+        String(now.getHours()).padStart(2, '0') + ':' + 
+        String(now.getMinutes()).padStart(2, '0') + ':' + 
+        String(now.getSeconds()).padStart(2, '0');
+
+      const response = await fetch('/api/save', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ datetime, diary: diaryText }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to save diary');
+      }
+
+      const data = await response.json();
+      if (data.status === 'error') {
+        throw new Error(data.message || 'Apps Script reported an error');
+      }
+
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (err) {
+      console.error('Save error:', err);
+      const msg = err instanceof Error ? err.message : '저장 중 오류가 발생했습니다.';
+      alert(msg);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleAnalyze = async () => {
     if (!diaryText.trim()) return;
@@ -37,9 +125,10 @@ export default function Home() {
 
       const data: APIAnalysisResponse = await response.json();
       setResult(data);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Analysis error:', err);
-      setErrorMessage(err.message || '오류가 발생했습니다. 다시 시도해주세요.');
+      const msg = err instanceof Error ? err.message : '오류가 발생했습니다. 다시 시도해주세요.';
+      setErrorMessage(msg);
     } finally {
       setIsAnalyzing(false);
     }
@@ -49,6 +138,8 @@ export default function Home() {
     setDiaryText('');
     setResult(null);
     setErrorMessage(null);
+    setSaveSuccess(false);
+    setSelectedDate(null);
   };
 
   const emotionList: { type: EmotionType; emoji: string; label: string; color: string; bg: string; border: string }[] = [
@@ -111,8 +202,12 @@ export default function Home() {
         </nav>
 
         <div className="flex items-center gap-4">
-          <button className="p-2 text-zinc-600 hover:bg-zinc-50 rounded-full transition-colors">
-            <Calendar className="w-5 h-5 text-zinc-700" />
+          <button 
+            onClick={handleOpenList}
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-full transition-all duration-300"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            일기 목록
           </button>
           <div className="w-8 h-8 rounded-full bg-teal-200 border border-teal-100 flex items-center justify-center text-sm font-semibold text-teal-800">
             알
@@ -125,14 +220,19 @@ export default function Home() {
         {/* Left Panel: Diary Writing Area */}
         <section className="flex-1 p-12 flex flex-col justify-between relative border-r border-zinc-100 min-h-[500px]">
           <div className="flex-1 flex flex-col">
-            <span className="text-xs text-zinc-400 font-medium mb-1.5">오늘의 기록</span>
+            <span className="text-xs text-zinc-400 font-medium mb-1.5">
+              {selectedDate ? `${selectedDate}의 기록` : '오늘의 기록'}
+            </span>
             <h2 className="text-2xl font-bold text-zinc-800 mb-8">
-              알렉스 님, 오늘 기분은 어떠신가요?
+              {selectedDate ? '불러온 일기를 확인하거나 편집해보세요.' : '알렉스 님, 오늘 기분은 어떠신가요?'}
             </h2>
             
             <textarea
               value={diaryText}
-              onChange={(e) => setDiaryText(e.target.value)}
+              onChange={(e) => {
+                setDiaryText(e.target.value);
+                if (saveSuccess) setSaveSuccess(false);
+              }}
               placeholder="여기에 당신의 생각을 적어보세요... 판단 없이 흐르는 대로 적어보시면 됩니다."
               className="flex-1 w-full text-base leading-relaxed text-zinc-700 placeholder-zinc-300 resize-none outline-none focus:ring-0 border-none bg-transparent"
               disabled={isAnalyzing}
@@ -149,7 +249,23 @@ export default function Home() {
                 다시 쓰기
               </button>
             )}
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-3">
+              <button
+                onClick={handleSave}
+                disabled={isSaving || isAnalyzing || !diaryText.trim()}
+                className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium shadow-lg transition-all duration-300 ${
+                  isSaving || isAnalyzing
+                    ? 'bg-zinc-300 text-zinc-500 cursor-not-allowed shadow-none'
+                    : !diaryText.trim()
+                    ? 'bg-zinc-100 text-zinc-400 cursor-not-allowed shadow-none'
+                    : saveSuccess
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-100'
+                    : 'bg-zinc-800 text-white hover:bg-zinc-900 shadow-zinc-100 hover:scale-[1.02] active:scale-[0.98]'
+                }`}
+              >
+                <Save className="w-4 h-4" />
+                {isSaving ? '저장 중...' : saveSuccess ? '저장 완료!' : '저장'}
+              </button>
               <button
                 onClick={handleAnalyze}
                 disabled={isAnalyzing || !diaryText.trim()}
@@ -336,6 +452,55 @@ export default function Home() {
           <a href="#" className="hover:text-zinc-600 transition-colors">고객센터</a>
         </div>
       </footer>
+      {/* Diary List Modal */}
+      {isListModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl w-full max-w-lg mx-4 overflow-hidden border border-zinc-100 shadow-2xl flex flex-col max-h-[80vh] transition-all duration-300">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-100 bg-slate-50/50">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-indigo-600" />
+                <h3 className="font-bold text-zinc-800 text-lg">저장된 일기 목록</h3>
+              </div>
+              <button 
+                onClick={() => setIsListModalOpen(false)}
+                className="p-1.5 hover:bg-zinc-100 rounded-full text-zinc-400 hover:text-zinc-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-3">
+              {isLoadingList ? (
+                <div className="flex flex-col items-center justify-center py-12 text-zinc-400">
+                  <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mb-3" />
+                  <p className="text-sm">구글 시트에서 일기를 불러오는 중입니다...</p>
+                </div>
+              ) : diariesList.length === 0 ? (
+                <div className="text-center py-12 text-zinc-400">
+                  <p className="text-sm">저장된 일기가 없습니다.</p>
+                </div>
+              ) : (
+                diariesList.map((item, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => handleSelectDiary(item)}
+                    className="w-full text-left p-4 rounded-xl border border-zinc-100 hover:border-indigo-100 hover:bg-indigo-50/20 transition-all duration-200 group flex flex-col gap-1.5"
+                  >
+                    <span className="text-[11px] font-semibold text-indigo-600 bg-indigo-50 group-hover:bg-indigo-100 px-2 py-0.5 rounded-md self-start transition-colors">
+                      {item.datetime}
+                    </span>
+                    <p className="text-sm text-zinc-700 line-clamp-2 leading-relaxed font-medium">
+                      {item.diary}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

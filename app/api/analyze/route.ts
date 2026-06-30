@@ -37,8 +37,9 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json(result.object);
-  } catch (error: any) {
+  } catch (error) {
     console.error('Gemini analysis error:', error);
-    return NextResponse.json({ error: error.message || 'An error occurred during analysis' }, { status: 500 });
+    const errorMessage = error instanceof Error ? error.message : 'An error occurred during analysis';
+    return NextResponse.json({ error: errorMessage }, { status: 500 });
   }
 }
